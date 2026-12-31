@@ -5,11 +5,11 @@ import {
   BackHandler,
   FlatList,
   Image,
+  Linking,
   Modal,
   Pressable,
   ScrollView,
   StatusBar,
-  Switch,
   Text,
   TextInput,
   View,
@@ -49,6 +49,7 @@ import {offline, online, loadWords} from './dictionary';
 import {
   s,
   color,
+  AppSwitch,
   Button,
   IconButton,
   Illustration,
@@ -65,6 +66,12 @@ import {Import} from './Import';
 import {Watch} from './Watch';
 import {Quiz, createQuizSession} from './Quiz';
 import {AnkiExport} from './AnkiExport';
+
+const projectUrl = 'https://github.com/Aleksey-Kon/eng-video-teacher';
+const projectLabel = 'изучение с помощью видео';
+function openProject() {
+  Linking.openURL(projectUrl).catch(() => Alert.alert('Не удалось открыть GitHub', projectUrl));
+}
 
 const tabs = [
   ['Видеотека', Clapperboard],
@@ -349,20 +356,42 @@ function Library() {
   const count = (key: Status) => Object.keys(vocab).filter((k) => vocab[k]?.status === key).length;
   const home = (
     <View style={s.screen}>
-      <View style={[s.row, {paddingHorizontal: 20, paddingVertical: 16}]}>
-        <View style={{flex: 1}}>
-          <Text style={s.eyebrow}>eng-video-teacher</Text>
+      <View style={{paddingHorizontal: 20, paddingTop: 18, paddingBottom: 10}}>
+        <Text style={{color: color.accent, fontSize: 14, fontWeight: '700', letterSpacing: 0.4}}>
+          {projectLabel}
+        </Text>
+        <View style={[s.row, {minHeight: 52, justifyContent: 'space-between', flexWrap: 'wrap'}]}>
           <Text style={s.title}>{tabs[tab]![0]}</Text>
+          {tab === 0 && (
+            <View style={s.row}>
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel={projectLabel + ' на GitHub'}
+                onPress={openProject}
+                style={({pressed}) => [
+                  s.center,
+                  {width: 44, height: 44, opacity: pressed ? 0.65 : 1},
+                ]}
+              >
+                <Image
+                  source={require('./assets/github-invertocat-white.png')}
+                  style={{width: 32, height: 32}}
+                  resizeMode="contain"
+                  accessible={false}
+                />
+              </Pressable>
+              <IconButton icon={Plus} label="Добавить видео" primary onPress={add} />
+            </View>
+          )}
+          {tab === 1 && (
+            <Button
+              title="В Anki"
+              icon={FileUp}
+              disabled={!list.length}
+              onPress={() => setExporting(true)}
+            />
+          )}
         </View>
-        {tab === 0 && <IconButton icon={Plus} label="Добавить видео" primary onPress={add} />}
-        {tab === 1 && (
-          <Button
-            title="В Anki"
-            icon={FileUp}
-            disabled={!list.length}
-            onPress={() => setExporting(true)}
-          />
-        )}
       </View>
       {tab === 2 && videos.length > 0 && (
         <View style={{paddingHorizontal: 20, paddingBottom: 10, gap: 8}}>
@@ -469,10 +498,10 @@ function Library() {
             <Text style={s.h}>Субтитры</Text>
             <View style={s.row}>
               <Text style={[s.text, {flex: 1}]}>Показывать перевод</Text>
-              <Switch
+              <AppSwitch
+                accessibilityLabel="Показывать перевод"
                 value={data.showRu}
                 onValueChange={(showRu) => setData({...data, showRu})}
-                trackColor={{true: color.purple}}
               />
             </View>
             <View style={s.wrap}>

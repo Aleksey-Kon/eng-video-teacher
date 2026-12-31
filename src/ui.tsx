@@ -4,6 +4,8 @@ import {
   NativeModules,
   Pressable,
   StyleSheet,
+  Switch,
+  SwitchProps,
   Text,
   View,
   requireNativeComponent,
@@ -44,6 +46,12 @@ export const color = {
   hard: '#FFB263',
   new: '#FF787F',
 };
+const switchTrack = {false: '#51456E', true: color.purple};
+
+export function AppSwitch(props: SwitchProps) {
+  return <Switch {...props} thumbColor="#FFFFFF" trackColor={switchTrack} />;
+}
+
 export const labels = {known: 'Известно', hard: 'Сложно', new: 'Неизвестно'};
 export const statuses = Object.keys(labels) as Status[];
 export const s = StyleSheet.create({

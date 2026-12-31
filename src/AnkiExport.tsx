@@ -1,19 +1,10 @@
 import React, {useMemo, useState} from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  Modal,
-  Pressable,
-  ScrollView,
-  Switch,
-  Text,
-  View,
-} from 'react-native';
+import {ActivityIndicator, Alert, Modal, Pressable, ScrollView, Text, View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {Download, ExternalLink, X} from 'lucide-react-native';
 import {ankiNotes, Video, Vocabulary, withAnkiExamples} from './learning';
 import {offline} from './dictionary';
-import {Button, color, IconButton, native, s, warn} from './ui';
+import {AppSwitch, Button, color, IconButton, native, s, warn} from './ui';
 
 type Props = {words: string[]; vocab: Vocabulary; videos: Video[]; close: () => void};
 
@@ -67,12 +58,11 @@ export function AnkiExport({words, vocab, videos, close}: Props) {
                 {!!videos.length && (
                   <View style={s.row}>
                     <Text style={[s.text, {flex: 1}]}>Примеры из субтитров</Text>
-                    <Switch
+                    <AppSwitch
                       accessibilityLabel="Примеры из субтитров"
                       value={examples}
                       disabled={busy}
                       onValueChange={setExamples}
-                      trackColor={{true: color.purple}}
                     />
                   </View>
                 )}

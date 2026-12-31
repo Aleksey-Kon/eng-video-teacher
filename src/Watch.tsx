@@ -3,7 +3,6 @@ import {
   AppState,
   DeviceEventEmitter,
   Pressable,
-  Switch,
   Text,
   useWindowDimensions,
   View,
@@ -20,7 +19,7 @@ import {
 } from 'lucide-react-native';
 import {align, clock, dialogueIndex, repeatTimeline, sentences, Video, wordsOf} from './learning';
 import {DialogueList} from './DialogueList';
-import {s, color, IconButton, OpenWord, Player, Caption, Header, Pill, warn} from './ui';
+import {s, color, AppSwitch, IconButton, OpenWord, Player, Caption, Header, Pill, warn} from './ui';
 import type {Data} from './App';
 
 type Props = {
@@ -196,11 +195,7 @@ export function Watch({
         <Text style={{color: dual ? color.accent : color.dim, fontSize: 12}}>{data.order}</Text>
       </View>
       <View pointerEvents="none" importantForAccessibility="no-hide-descendants">
-        <Switch
-          value={dual}
-          trackColor={{false: color.line, true: color.purple}}
-          thumbColor={color.white}
-        />
+        <AppSwitch value={dual} />
       </View>
     </Pressable>
   );
