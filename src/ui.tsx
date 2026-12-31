@@ -22,6 +22,7 @@ export const native = NativeModules.Study as {
   write(json: string): Promise<boolean>;
   remove(id: string): Promise<boolean>;
   say(word: string): Promise<boolean>;
+  exportAnki(notes: string, openInAnki: boolean): Promise<boolean>;
 };
 export type FileRef = {uri: string; name: string};
 export const Player = requireNativeComponent<ViewProps & {command: string; timeline?: string}>(

@@ -178,6 +178,64 @@ export function wordsOf(text: string) {
     .filter((_, i) => i % 2)
     .map(normalize);
 }
+export type AnkiNote = {
+  word: string;
+  translation: string;
+  status?: Status;
+  example: string;
+  exampleRu: string;
+};
+
+export function ankiNotes(words: string[], vocab: Vocabulary, lookup: (word: string) => string[]) {
+  const notes: AnkiNote[] = [];
+  for (const word of new Set(words)) {
+    const item = vocab[word];
+    const values = [...lookup(word), ...(item?.extra ?? [])].map((s) => s.trim()).filter(Boolean);
+    if (!values.length) continue;
+    notes.push({
+      word,
+      translation: [...new Set(values)].join(', '),
+      status: item?.status,
+      example: '',
+      exampleRu: '',
+    });
+  }
+  return notes;
+}
+
+// Scan each transcript at most once, even when exporting the entire dictionary.
+export function withAnkiExamples(notes: AnkiNote[], videos: Video[]) {
+  const result = notes.map((n) => ({...n}));
+  const pending = new Map(result.map((n) => [n.word, n]));
+  for (const video of videos) {
+    if (!pending.size) break;
+    const matches: {cue: Cue; notes: AnkiNote[]}[] = [];
+    for (const cue of video.en) {
+      const found: AnkiNote[] = [];
+      for (const word of wordsOf(cue.text)) {
+        const note = pending.get(word);
+        if (note) {
+          found.push(note);
+          pending.delete(word);
+        }
+      }
+      if (found.length) matches.push({cue, notes: found});
+      if (!pending.size) break;
+    }
+    const pairs = align(
+      matches.map((m) => m.cue),
+      video.ru,
+      video.offset,
+    );
+    matches.forEach((match, i) => {
+      for (const note of match.notes) {
+        note.example = match.cue.text;
+        note.exampleRu = pairs[i]?.ru?.text ?? '';
+      }
+    });
+  }
+  return result;
+}
 function shuffle<T>(values: T[]) {
   for (let i = values.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1)),

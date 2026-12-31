@@ -29,6 +29,7 @@ import {
   Search,
   ChevronRight,
   Globe2,
+  FileUp,
 } from 'lucide-react-native';
 import {
   Video,
@@ -63,6 +64,7 @@ import {
 import {Import} from './Import';
 import {Watch} from './Watch';
 import {Quiz, createQuizSession} from './Quiz';
+import {AnkiExport} from './AnkiExport';
 
 const tabs = [
   ['Видеотека', Clapperboard],
@@ -171,6 +173,7 @@ function Library() {
   const [word, setWord] = useState<Selection>();
   const [query, search] = useState('');
   const [filter, setFilter] = useState<Status>();
+  const [exporting, setExporting] = useState(false);
   const {videos, vocab, training} = data;
   const selected = videos.find((v) => v.id === route?.id);
   const trainingKey = route?.id ?? 'all';
@@ -352,6 +355,14 @@ function Library() {
           <Text style={s.title}>{tabs[tab]![0]}</Text>
         </View>
         {tab === 0 && <IconButton icon={Plus} label="Добавить видео" primary onPress={add} />}
+        {tab === 1 && (
+          <Button
+            title="В Anki"
+            icon={FileUp}
+            disabled={!list.length}
+            onPress={() => setExporting(true)}
+          />
+        )}
       </View>
       {tab === 2 && videos.length > 0 && (
         <View style={{paddingHorizontal: 20, paddingBottom: 10, gap: 8}}>
@@ -595,6 +606,9 @@ function Library() {
             setRepeat={(enabled) => navigate({...route, mode: enabled ? 'repeat' : 'watch'})}
           />
         ))
+      )}
+      {exporting && (
+        <AnkiExport words={list} vocab={vocab} videos={videos} close={() => setExporting(false)} />
       )}
       {word && (
         <WordModal
