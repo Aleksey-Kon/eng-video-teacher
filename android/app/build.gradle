@@ -13,8 +13,8 @@ android {
         applicationId "com.engvideoteacher"
         minSdkVersion 24
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 3
-        versionName "1.0.2"
+        versionCode 5
+        versionName "1.1.1"
         ndk { abiFilters(*project.property("reactNativeArchitectures").split(",")) }
     }
     buildTypes {

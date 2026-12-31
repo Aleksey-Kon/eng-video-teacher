@@ -30,7 +30,20 @@ import {
   ChevronRight,
   Globe2,
 } from 'lucide-react-native';
-import {Video, Vocabulary, Status, RecordWord, clock, wordsOf, align} from './learning';
+import {
+  Video,
+  Vocabulary,
+  Status,
+  RecordWord,
+  QuizSession,
+  TrainingSessions,
+  quizScore,
+  withoutTrainingVideo,
+  clock,
+  wordsOf,
+  align,
+  restorePause,
+} from './learning';
 import {offline, online, loadWords} from './dictionary';
 import {
   s,
@@ -49,7 +62,7 @@ import {
 } from './ui';
 import {Import} from './Import';
 import {Watch} from './Watch';
-import {Quiz} from './Quiz';
+import {Quiz, createQuizSession} from './Quiz';
 
 const tabs = [
   ['Видеотека', Clapperboard],
@@ -60,14 +73,83 @@ const tabs = [
 const initial = {
   videos: [] as Video[],
   vocab: {} as Vocabulary,
+  training: {} as TrainingSessions,
   showRu: true,
   size: 20,
   order: 'EN → RU',
   pause: 0,
+  pauseVersion: 1,
 };
 export type Data = typeof initial;
-type Mode = 'import' | 'watch' | 'repeat' | 'quiz';
+type Mode = 'import' | 'watch' | 'repeat' | 'quiz' | 'training';
 type Selection = {word: string; video?: Video; index?: number};
+function trainingProgress(session: QuizSession) {
+  const {index, round} = session;
+  const score = quizScore(session);
+  return index === round.length
+    ? 'Итоги · Верно ' + score + ' из ' + round.length
+    : 'Вопрос ' + (index + 1) + ' из ' + round.length + ' · Верно ' + score;
+}
+
+function TrainingCard({
+  video,
+  session,
+  start,
+}: {
+  video: Video;
+  session?: QuizSession;
+  start: () => void;
+}) {
+  const tint = session && session.index === session.round.length ? color.known : color.accent;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={start}
+      style={({pressed}) => [s.card, s.row, {padding: 12, opacity: pressed ? 0.75 : 1}]}
+    >
+      <View
+        style={[
+          s.center,
+          {
+            width: 86,
+            aspectRatio: 1.5,
+            borderRadius: 10,
+            overflow: 'hidden',
+            backgroundColor: color.raised,
+          },
+        ]}
+      >
+        {video.cover ? (
+          <Image source={{uri: video.cover}} style={{width: '100%', height: '100%'}} />
+        ) : (
+          <Film size={26} color={color.dim} />
+        )}
+      </View>
+      <View style={{flex: 1, gap: 5}}>
+        <Text style={[s.text, {fontWeight: '700'}]} numberOfLines={2}>
+          {video.name}
+        </Text>
+        <Text style={[s.sub, {color: tint}]}>
+          {session ? trainingProgress(session) : 'Начать тренировку'}
+        </Text>
+        {session && (
+          <View style={{height: 4, backgroundColor: color.line, borderRadius: 2}}>
+            <View
+              style={{
+                height: 4,
+                borderRadius: 2,
+                width: `${(100 * session.answers.length) / session.round.length}%`,
+                backgroundColor: tint,
+              }}
+            />
+          </View>
+        )}
+      </View>
+      <ChevronRight color={color.dim} size={20} />
+    </Pressable>
+  );
+}
+
 export default function App() {
   return (
     <SafeAreaProvider>
@@ -89,8 +171,9 @@ function Library() {
   const [word, setWord] = useState<Selection>();
   const [query, search] = useState('');
   const [filter, setFilter] = useState<Status>();
-  const {videos, vocab} = data;
+  const {videos, vocab, training} = data;
   const selected = videos.find((v) => v.id === route?.id);
+  const trainingKey = route?.id ?? 'all';
   const openWord: OpenWord = (w, video, index) => setWord({word: w, video, index});
   const back = () => {
     if (!busy) navigate(undefined);
@@ -99,7 +182,10 @@ function Library() {
     Promise.all([native.read(), native.dictionary()])
       .then(([raw, words]) => {
         loadWords(words);
-        if (raw) setData({...initial, ...JSON.parse(raw)});
+        if (raw) {
+          const saved = JSON.parse(raw);
+          setData({...initial, ...saved, pause: restorePause(saved), pauseVersion: 1});
+        }
         setLoaded(true);
       })
       .catch(() => setError(true));
@@ -135,13 +221,32 @@ function Library() {
       return {...old, vocab: next};
     });
   }
+  function saveTraining(key: string, session: QuizSession) {
+    setData((old) => ({...old, training: {...old.training, [key]: session}}));
+  }
+  function startTraining(video?: Video) {
+    const key = video?.id ?? 'all';
+    if (!training[key]) {
+      const session = createQuizSession(video ? [video] : videos, vocab, 'training');
+      if (!session.round.length) {
+        warn('Недостаточно разных переводов для тренировки. Выберите другое видео.');
+        return;
+      }
+      saveTraining(key, session);
+    }
+    navigate({mode: 'training', id: video?.id});
+  }
   function remove(v: Video) {
     Alert.alert('Убрать из видеотеки?', 'Исходный файл и изученные слова сохранятся.', [
       {text: 'Отмена'},
       {
         text: 'Убрать',
         onPress: () => {
-          const next = {...data, videos: videos.filter((item) => item.id !== v.id)};
+          const next = {
+            ...data,
+            videos: videos.filter((item) => item.id !== v.id),
+            training: withoutTrainingVideo(training, v.id),
+          };
           native
             .write(JSON.stringify(next))
             .then(() => {
@@ -169,7 +274,7 @@ function Library() {
     return (
       <View style={[s.card, {padding: 0, overflow: 'hidden'}]}>
         <Pressable
-          onPress={() => navigate({mode: tab === 2 ? 'quiz' : 'watch', id: v.id})}
+          onPress={() => navigate({mode: 'watch', id: v.id})}
           style={[s.center, {aspectRatio: 2.05, backgroundColor: color.raised}]}
         >
           {v.cover ? (
@@ -224,23 +329,13 @@ function Library() {
             <Text style={[s.h, {flex: 1}]} numberOfLines={3}>
               {v.name}
             </Text>
-            {tab === 0 && (
-              <IconButton icon={Trash2} label="Убрать видео" onPress={() => remove(v)} />
-            )}
+            <IconButton icon={Trash2} label="Убрать видео" onPress={() => remove(v)} />
           </View>
-          {tab === 0 ? (
-            <View style={s.wrap}>
-              <Pill label="Субтитры" active onPress={() => navigate({mode: 'watch', id: v.id})} />
-              <Pill label="EN / RU" onPress={() => navigate({mode: 'repeat', id: v.id})} />
-              <Pill label="Квиз" onPress={() => navigate({mode: 'quiz', id: v.id})} />
-            </View>
-          ) : (
-            <Button
-              title="Начать тренировку"
-              icon={BrainCircuit}
-              onPress={() => navigate({mode: 'quiz', id: v.id})}
-            />
-          )}
+          <View style={s.wrap}>
+            <Pill label="Субтитры" active onPress={() => navigate({mode: 'watch', id: v.id})} />
+            <Pill label="EN / RU" onPress={() => navigate({mode: 'repeat', id: v.id})} />
+            <Pill label="Квиз" onPress={() => navigate({mode: 'quiz', id: v.id})} />
+          </View>
         </View>
       </View>
     );
@@ -258,17 +353,36 @@ function Library() {
         </View>
         {tab === 0 && <IconButton icon={Plus} label="Добавить видео" primary onPress={add} />}
       </View>
+      {tab === 2 && videos.length > 0 && (
+        <View style={{paddingHorizontal: 20, paddingBottom: 10, gap: 8}}>
+          <Button title="Все видео" icon={BrainCircuit} onPress={() => startTraining()} />
+          {training.all && (
+            <Text style={[s.sub, {textAlign: 'center'}]}>{trainingProgress(training.all)}</Text>
+          )}
+        </View>
+      )}
       {tab === 0 || tab === 2 ? (
         <FlatList
+          key={tab}
           data={videos}
           keyExtractor={(v) => v.id}
-          renderItem={({item}) => tile(item)}
+          renderItem={({item}) =>
+            tab === 2 ? (
+              <TrainingCard
+                video={item}
+                session={training[item.id]}
+                start={() => startTraining(item)}
+              />
+            ) : (
+              tile(item)
+            )
+          }
           contentContainerStyle={[s.page, {flexGrow: 1, paddingTop: 6}]}
           ListEmptyComponent={
             <View style={[s.center, {flex: 1, gap: 14}]}>
               <Illustration />
               <Text style={[s.h, {fontSize: 24, textAlign: 'center'}]}>
-                {tab === 0 ? 'Добавьте первое видео' : 'Квиз по вашему видео'}
+                {tab === 0 ? 'Добавьте первое видео' : 'Тренировка по видео'}
               </Text>
               <Text
                 style={[
@@ -378,7 +492,7 @@ function Library() {
               {[0, 500, 1000, 2000].map((pause) => (
                 <Pill
                   key={pause}
-                  label={pause / 1000 + ' с'}
+                  label={pause === 0 ? 'Без паузы' : pause / 1000 + ' с'}
                   active={pause === data.pause}
                   onPress={() => setData({...data, pause})}
                 />
@@ -443,11 +557,25 @@ function Library() {
             navigate(undefined);
           }}
         />
+      ) : route.mode === 'training' ? (
+        <Quiz
+          key={trainingKey}
+          videos={selected ? [selected] : videos}
+          training={{
+            title: selected?.name ?? 'Все видео',
+            session: training[trainingKey]!,
+            save: (session) => saveTraining(trainingKey, session),
+          }}
+          vocab={vocab}
+          update={updateWord}
+          back={back}
+          openWord={openWord}
+        />
       ) : (
         selected &&
         (route.mode === 'quiz' ? (
           <Quiz
-            video={selected}
+            videos={[selected]}
             vocab={vocab}
             update={updateWord}
             back={back}
@@ -464,6 +592,7 @@ function Library() {
             start={route.start}
             save={(patch) => updateVideo(selected.id, patch)}
             setPause={(pause) => setData((old) => ({...old, pause}))}
+            setRepeat={(enabled) => navigate({...route, mode: enabled ? 'repeat' : 'watch'})}
           />
         ))
       )}
@@ -474,7 +603,7 @@ function Library() {
           close={() => setWord(undefined)}
           play={(id, start) => {
             setWord(undefined);
-            navigate({mode: 'watch', id, start});
+            navigate({mode: route?.mode === 'repeat' ? 'repeat' : 'watch', id, start});
           }}
           update={updateWord}
         />

@@ -24,7 +24,9 @@ export const native = NativeModules.Study as {
   say(word: string): Promise<boolean>;
 };
 export type FileRef = {uri: string; name: string};
-export const Player = requireNativeComponent<ViewProps & {command: string}>('StudyVideo');
+export const Player = requireNativeComponent<ViewProps & {command: string; timeline?: string}>(
+  'StudyVideo',
+);
 export const warn = (e: unknown) =>
   Alert.alert('eng-video-teacher', e instanceof Error ? e.message : String(e));
 export const speak = (word: string) => native.say(word).catch(warn);

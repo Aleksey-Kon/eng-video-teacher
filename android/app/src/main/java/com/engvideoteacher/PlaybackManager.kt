@@ -1,7 +1,11 @@
 package com.engvideoteacher
 
 import android.graphics.Matrix
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
+import android.os.SystemClock
 import android.view.TextureView
 import android.widget.FrameLayout
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -18,6 +22,7 @@ import com.facebook.react.uimanager.SimpleViewManager
 import com.facebook.react.uimanager.ThemedReactContext
 import com.facebook.react.uimanager.annotations.ReactProp
 import org.json.JSONObject
+import org.json.JSONArray
 import java.io.File
 
 class PlaybackManager : SimpleViewManager<PlaybackView>() {
@@ -26,7 +31,17 @@ class PlaybackManager : SimpleViewManager<PlaybackView>() {
 
     @ReactProp(name = "command")
     fun applyCommand(view: PlaybackView, value: String?) {
-        if (value != null) view.applyCommand(JSONObject(value))
+        if (value != null) view.command = JSONObject(value)
+    }
+
+    @ReactProp(name = "timeline")
+    fun setTimeline(view: PlaybackView, value: String?) {
+        view.setTimeline(value)
+    }
+
+    override fun onAfterUpdateTransaction(view: PlaybackView) {
+        super.onAfterUpdateTransaction(view)
+        view.applyCommand()
     }
 
     override fun onDropViewInstance(view: PlaybackView) {
@@ -52,11 +67,53 @@ class PlaybackView(private val react: ThemedReactContext) :
     private var wanted = false
     private var speed = 1f
     private var target: Clip? = null
-    private var next: Clip? = null
+    var command: JSONObject? = null
+    private var timeline = emptyList<Clip>()
+    private var cursor = -1
+    private val next: Clip?
+        get() = if (cursor < 0) null else timeline.getOrNull(cursor + 1)
+
+    fun setTimeline(value: String?) {
+        val entries = if (value == null) JSONArray() else JSONArray(value)
+        timeline = List(entries.length()) { Clip(entries.getJSONObject(it)) }
+    }
+
     private var pauseMs = 0L
     private var inGap = false
     private var preloadEnabled = true
     private val factory = ProgressiveMediaSource.Factory(DefaultDataSource.Factory(react))
+    private var lastPosition = -1L
+    private var lastMovement = 0L
+    private var recovered = false
+    private var background = false
+
+    // Audio focus belongs to the whole view, never to two competing decoder instances.
+    private val audio = react.getSystemService(AudioManager::class.java)
+    private var focused = false
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        if (!closed && focused && change < 0) interruptPlayback()
+    }
+    private val focusRequest = if (Build.VERSION.SDK_INT >= 26)
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setOnAudioFocusChangeListener(focusListener).build() else null
+
+    @Suppress("DEPRECATION")
+    private fun takeFocus(): Boolean {
+        if (!focused) {
+            val result = if (Build.VERSION.SDK_INT >= 26) audio.requestAudioFocus(focusRequest!!)
+                else audio.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
+            focused = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        }
+        return focused
+    }
+
+    @Suppress("DEPRECATION")
+    private fun abandonFocus() {
+        if (!focused) return
+        focused = false
+        if (Build.VERSION.SDK_INT >= 26) audio.abandonAudioFocusRequest(focusRequest!!)
+        else audio.abandonAudioFocus(focusListener)
+    }
 
     // Two attached surfaces let Media3 decode the first frame without disturbing the current one.
     // The second player exists only while there is another clip in the repeat sequence.
@@ -81,7 +138,7 @@ class PlaybackView(private val react: ThemedReactContext) :
             // React Native owns the parent layout; a slot may be created after the last layout pass.
             if (width > 0 && height > 0) surface.layout(0, 0, width, height)
             player.setVideoTextureView(surface)
-            player.setAudioAttributes(AudioAttributes.DEFAULT, true)
+            player.setAudioAttributes(AudioAttributes.DEFAULT, false)
             player.setHandleAudioBecomingNoisy(true)
             player.addListener(this)
         }
@@ -122,18 +179,14 @@ class PlaybackView(private val react: ThemedReactContext) :
                 player.prepare()
                 player.playWhenReady = wanted
             } else {
-                wanted = false
-                keepScreenOn = false
-                event("error", error.errorCodeName)
+                interruptPlayback("error", error.errorCodeName)
             }
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (closed || released || this !== current) return
-            if (!playWhenReady && wanted && reason != Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
-                wanted = false
-                keepScreenOn = false
-                event("pause")
+            if (!playWhenReady && wanted && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) {
+                interruptPlayback()
             }
         }
 
@@ -190,6 +243,8 @@ class PlaybackView(private val react: ThemedReactContext) :
 
     private fun activate(clip: Clip) {
         target = clip
+        lastPosition = -1
+        recovered = false
         val ready = standby
         if (ready != null && ready.prepared == clip) {
             current.player.pause()
@@ -202,18 +257,18 @@ class PlaybackView(private val react: ThemedReactContext) :
         }
     }
 
-    // Switch on the Android playback clock. React acknowledges the new serial and supplies
-    // the following cue, without a second seek or a round trip before the sound starts.
+    // React only sends a new serial on a user seek or mode change. Even very short clips
+    // can advance while JS is busy measuring subtitles or persisting progress.
     private val advance = Runnable {
         inGap = false
         val clip = next ?: return@Runnable
-        if (closed || !wanted) return@Runnable
-        next = null
-        event("advance")
-        serial++
+        if (closed || !wanted || background) return@Runnable
+        cursor++
         activate(clip)
         current.player.setPlaybackSpeed(speed)
         current.player.play()
+        schedulePreload()
+        event("time")
         post(this)
     }
 
@@ -222,12 +277,22 @@ class PlaybackView(private val react: ThemedReactContext) :
         inGap = false
     }
 
-    fun applyCommand(cmd: JSONObject) {
+    private fun interruptPlayback(kind: String = "pause", message: String? = null) {
+        wanted = false
+        keepScreenOn = false
+        cancelAdvance()
+        removeCallbacks(this)
+        removeCallbacks(preload)
+        current.player.pause()
+        abandonFocus()
+        event(kind, message)
+    }
+
+    fun applyCommand() {
+        val cmd = command ?: return
         if (closed) return
         val id = cmd.getString("id")
         val sequence = cmd.getInt("serial")
-        val clip = Clip(cmd)
-        // Ignore an intermediate React render of the just-finished cue.
         if (videoId == id && sequence < serial) return
         if (videoId != id) {
             clearStandby()
@@ -235,17 +300,26 @@ class PlaybackView(private val react: ThemedReactContext) :
             uri = Uri.parse(cmd.getString("uri"))
             target = null
         }
-        wanted = cmd.getBoolean("playing")
+        val manual = sequence != serial || target == null
+        if (manual) cursor = cmd.optInt("cursor", -1)
+        val clip = timeline.getOrNull(cursor) ?: Clip(cmd)
+        val resume = !wanted
+        wanted = cmd.getBoolean("playing") && !background
         speed = cmd.optDouble("speed", 1.0).toFloat()
         pauseMs = cmd.optLong("pauseMs", 0).coerceIn(0, 2000)
-        next = cmd.optJSONObject("next")?.let { Clip(it) }
-        if (inGap && wanted && sequence == serial && clip == target && next != null) return
+        if (inGap && wanted && !manual && clip == target && next != null) return
         cancelAdvance()
-        if (sequence != serial || clip != target) {
+        if (manual || clip != target) {
             serial = sequence
             activate(clip)
         }
         if (next == null) clearStandby()
+        if (wanted && !takeFocus()) {
+            interruptPlayback()
+            return
+        }
+        if (!wanted) abandonFocus()
+        if (resume) lastPosition = -1
         current.player.setPlaybackSpeed(speed)
         current.player.playWhenReady = wanted
         keepScreenOn = wanted
@@ -259,6 +333,7 @@ class PlaybackView(private val react: ThemedReactContext) :
         val data = Arguments.createMap().apply {
             putString("kind", kind)
             putInt("serial", serial)
+            putInt("cursor", cursor)
             putString("id", videoId)
             putDouble("position", current.player.currentPosition.toDouble())
             putString("message", message)
@@ -272,21 +347,42 @@ class PlaybackView(private val react: ThemedReactContext) :
         val end = target?.end ?: -1
         val remaining = end - player.currentPosition
         if (wanted && ((end >= 0 && remaining <= 0) || player.playbackState == Player.STATE_ENDED)) {
-            player.pause()
             if (next != null) {
+                player.pause()
                 if (pauseMs == 0L) advance.run() else {
                     inGap = true
                     event("time")
                     postDelayed(advance, pauseMs)
                 }
             } else {
-                wanted = false
-                keepScreenOn = false
-                event("end")
+                interruptPlayback("end")
             }
         } else {
+            if (wanted && cursor >= 0) checkProgress(player)
             event("time")
             if (wanted) postDelayed(this, if (end < 0) 140 else (remaining / speed).toLong().coerceIn(8, 120))
+        }
+    }
+
+    private fun checkProgress(player: ExoPlayer) {
+        val now = SystemClock.elapsedRealtime()
+        val position = player.currentPosition
+        if (position != lastPosition) {
+            lastPosition = position
+            lastMovement = now
+        } else if (now - lastMovement > 5000) {
+            // Recover a stalled seek once with the decoder freed by the standby slot.
+            if (recovered) {
+                interruptPlayback("error", "Не удалось прочитать фрагмент")
+                return
+            }
+            recovered = true
+            lastMovement = now
+            disablePreload()
+            player.stop()
+            player.seekTo(position)
+            player.prepare()
+            player.play()
         }
     }
 
@@ -296,17 +392,12 @@ class PlaybackView(private val react: ThemedReactContext) :
         standby?.fit()
     }
 
-    override fun onHostResume() {}
+    override fun onHostResume() { background = false }
     override fun onHostPause() {
         if (closed) return
-        cancelAdvance()
+        background = true
+        if (wanted) interruptPlayback()
         clearStandby()
-        if (wanted) {
-            wanted = false
-            keepScreenOn = false
-            current.player.pause()
-            event("pause")
-        }
     }
 
     override fun onHostDestroy() = dispose()
@@ -314,6 +405,7 @@ class PlaybackView(private val react: ThemedReactContext) :
         if (closed) return
         closed = true
         cancelAdvance()
+        abandonFocus()
         keepScreenOn = false
         removeCallbacks(this)
         react.removeLifecycleEventListener(this)

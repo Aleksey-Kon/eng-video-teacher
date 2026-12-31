@@ -4,7 +4,13 @@ import {
   align,
   clock,
   cueIndex,
-  nextRepeat,
+  dialogueIndex,
+  repeatTimeline,
+  restorePause,
+  quizRound,
+  answerQuestion,
+  quizScore,
+  withoutTrainingVideo,
   parseSrt,
   questions,
   repeatClip,
@@ -50,35 +56,43 @@ test('contractions, case, forms and SDH notes', () => {
   ]);
 });
 const pairs = align(en, ru);
-test('preloads Russian timing, then the next English row', () => {
-  const order = ['en', 'ru'];
-  assert.deepEqual(nextRepeat(pairs, order, 0, 0), {
-    row: 0,
-    phase: 1,
-    clip: {lang: 'ru', start: 1200, end: 3000},
-  });
-  assert.deepEqual(nextRepeat(pairs, order, 0, 1), {
-    row: 1,
-    phase: 0,
-    clip: {lang: 'en', start: 2000, end: 3100},
-  });
-  assert.equal(nextRepeat(pairs, order, pairs.length - 1, 1), null);
+test('native timeline has every phase even when several short cues pass before JS responds', () => {
+  const many = Array.from({length: 500}, (_, i) => cue(i * 150, i * 150 + 120, 'Hi!'));
+  const timeline = repeatTimeline(align(many, []), ['en', 'ru', 'en']);
+  assert.equal(timeline.length, 1500);
+  assert.deepEqual(timeline[1498], {lang: 'ru', start: 74850, end: 74970});
+  assert.equal(timeline[1499].lang, 'en');
+  assert.equal(timeline[1500], undefined);
 });
-test('preload follows repeated languages and manual timing corrections', () => {
+test('timeline keeps repeated phases and manual timing corrections', () => {
   const adjusted = align(en, ru, 4000);
-  const order = ['en', 'en', 'ru'];
-  assert.deepEqual(nextRepeat(adjusted, order, 0, 0).clip, repeatClip(adjusted[0], 'en'));
-  assert.deepEqual(nextRepeat(adjusted, order, 0, 1).clip, {lang: 'ru', start: 5100, end: 6000});
-  assert.deepEqual(nextRepeat(adjusted, ['ru', 'en'], 0, 1).clip, repeatClip(adjusted[1], 'ru'));
+  const clips = repeatTimeline(adjusted, ['en', 'en', 'ru']);
+  assert.deepEqual(clips[0], clips[1]);
+  assert.deepEqual(clips[2], {lang: 'ru', start: 5100, end: 6000});
+  assert.deepEqual(clips[3], repeatClip(adjusted[1], 'en'));
+  assert.deepEqual(repeatTimeline(adjusted, ['ru', 'en'])[0], clips[2]);
 });
 test('missing translation still preloads Russian sound at English times', () => {
-  const clips = align(en, []);
-  assert.deepEqual(nextRepeat(clips, ['en', 'ru', 'en'], 0, 0).clip, {
+  assert.deepEqual(repeatTimeline(align(en, []), ['en', 'ru'])[1], {
     lang: 'ru',
     start: 1000,
     end: 1900,
   });
-  assert.deepEqual(nextRepeat(clips, ['en', 'ru', 'en'], 0, 1).clip, repeatClip(clips[0], 'en'));
+});
+test('switching or reopening selects the dialogue by time, independently of row height', () => {
+  const grouped = sentences(en);
+  assert.equal(dialogueIndex(en, 2500), 1);
+  assert.equal(dialogueIndex(grouped, 2500), 0);
+  assert.equal(dialogueIndex(grouped, 3100), 1);
+  assert.equal(dialogueIndex(en, 0), 0);
+  assert.equal(dialogueIndex(en, 7000), 3);
+  assert.equal(dialogueIndex(grouped, grouped[1].start), 1);
+});
+test('remove only the old implicit half-second pause once', () => {
+  assert.equal(restorePause({}), 0);
+  assert.equal(restorePause({pause: 500}), 0);
+  assert.equal(restorePause({pause: 500, pauseVersion: 1}), 500);
+  assert.equal(restorePause({pause: 2000}), 2000);
 });
 const lookup = (w) => ['translation ' + w];
 for (const type of ['en', 'ru', 'listen', 'clip']) {
@@ -113,4 +127,131 @@ test('SDH sounds are not repeated or matched to an adjacent translation', () => 
   assert.equal(align([sound], ru)[0].ru, null);
   const line = cue(3300, 4200, '[Bob] Hello!');
   assert.deepEqual(sentences([sound, line]), [line]);
+});
+test('clip quiz uses the complete sentence and all its Russian lines without choosing a word', () => {
+  const video = {
+    id: 'one',
+    en,
+    offset: 0,
+    position: 9999,
+    ru: [cue(1000, 1900, 'Иди'), cue(2000, 3100, 'домой!'), ...ru.slice(1)],
+  };
+  const items = quizRound([video], {}, 'clip', 'all', () => {
+    throw Error('must not need word lookup');
+  });
+  assert.equal(items.length, 3);
+  const q = items.find((item) => item.correct === 'Иди домой!');
+  assert.deepEqual(q.pair.en, cue(1000, 3100, 'Go home!'));
+  assert.ok(items.every((item) => !('word' in item)));
+  assert.ok(q.options.includes('Иди домой!'));
+  assert.ok(!q.options.includes('Иди'));
+});
+test('clip quiz keeps phrases with identical vocabulary and filters any word in the passage', () => {
+  const rows = [
+    {en: cue(1, 2, 'Right now!'), ru: cue(1, 2, 'Прямо сейчас!')},
+    {en: cue(3, 4, 'Now, right?'), ru: cue(3, 4, 'Уже пора?')},
+  ];
+  const result = questions(rows, {now: {status: 'hard'}}, 'clip', 'hard', 4, () => []);
+  assert.equal(result.length, 2);
+});
+test('training runs all four stages from the library, with the original video for every replay', () => {
+  const videos = [
+    {id: 'one', en, ru, offset: 0, position: 0},
+    {
+      id: 'two',
+      en: [cue(10, 100, 'Cold rain.')],
+      ru: [cue(10, 100, 'Холодный дождь.')],
+      offset: 0,
+      position: 0,
+    },
+  ];
+  const round = quizRound(videos, {}, 'training', 'all', lookup);
+  assert.deepEqual(
+    round.map((q) => q.type).filter((t, i) => !i || t !== round[i - 1].type),
+    ['en', 'ru', 'listen', 'clip'],
+  );
+  assert.ok(round.some((q) => q.videoId === 'two'));
+  for (const q of round) {
+    const source = videos.find((v) => v.id === q.videoId);
+    assert.ok(source.en.some((c) => c.start === q.pair.en.start));
+  }
+});
+
+const video = (id) => ({
+  id,
+  name: 'Same title',
+  uri: 'content://private/' + id,
+  en,
+  ru,
+  offset: 0,
+  position: 0,
+});
+function training(...ids) {
+  const round = quizRound(ids.map(video), {}, 'training', 'all', lookup);
+  return {round, index: 0, answers: []};
+}
+
+test('per-video and library training restore independently, including feedback and option order', () => {
+  const one = training('one');
+  const two = training('two');
+  const all = training('one', 'two');
+  const sessions = {
+    one: answerQuestion(one, one.round[0].correct),
+    two: {
+      ...answerQuestion(
+        two,
+        two.round[0].options.find((a) => a !== two.round[0].correct),
+      ),
+      index: 1,
+    },
+    all,
+  };
+  const json = JSON.stringify(sessions);
+  assert.ok(!json.includes('content://private'));
+  const restored = JSON.parse(json);
+  assert.deepEqual(restored, sessions);
+  for (const id of ['one', 'two']) {
+    assert.ok(restored[id].round.every((q) => q.videoId === id && !('video' in q)));
+    assert.deepEqual(
+      [...new Set(restored[id].round.map((q) => q.type))],
+      ['en', 'ru', 'listen', 'clip'],
+    );
+  }
+  assert.equal(quizScore(restored.one), 1);
+  assert.equal(restored.one.answers[restored.one.index], one.round[0].correct);
+  assert.equal(answerQuestion(restored.one, one.round[0].correct), restored.one);
+  assert.equal(quizScore(restored.two), 0);
+  assert.equal(restored.two.answers[restored.two.index], undefined);
+  assert.deepEqual(restored.all.answers, []);
+});
+test('completed training keeps the final score and accepts no further answers', () => {
+  let session = training('one');
+  for (const q of session.round) {
+    session = {...answerQuestion(session, q.correct), index: session.index + 1};
+  }
+  const restored = JSON.parse(JSON.stringify(session));
+  assert.equal(restored.index, restored.round.length);
+  assert.equal(quizScore(restored), restored.round.length);
+  assert.equal(answerQuestion(restored, 'one more'), restored);
+});
+test('removing a video prunes only its questions and scores while preserving the active question', () => {
+  const one = training('one'),
+    two = training('two');
+  const a = one.round[0],
+    b = two.round[0],
+    c = two.round[1];
+  const all = {round: [a, b, c], answers: [a.correct, b.correct], index: 1};
+  const sessions = {one, two, all};
+  const next = withoutTrainingVideo(sessions, 'one');
+  assert.equal(next.one, undefined);
+  assert.equal(next.two, two);
+  assert.deepEqual(next.all, {round: [b, c], answers: [b.correct], index: 0});
+  assert.equal(quizScore(next.all), 1);
+  assert.equal(quizScore(all), 2);
+  assert.deepEqual(withoutTrainingVideo(next, 'two'), {});
+  const removedActive = withoutTrainingVideo(
+    {...sessions, all: {...all, index: 0, answers: [a.correct]}},
+    'one',
+  );
+  assert.deepEqual(removedActive.all, {round: [b, c], answers: [], index: 0});
 });
