@@ -1,0 +1,31 @@
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "com.facebook.react"
+
+react { autolinkLibrariesWithApp() }
+
+android {
+    ndkVersion rootProject.ext.ndkVersion
+    buildToolsVersion rootProject.ext.buildToolsVersion
+    compileSdk rootProject.ext.compileSdkVersion
+    namespace "com.engvideoteacher"
+    defaultConfig {
+        applicationId "com.engvideoteacher"
+        minSdkVersion 24
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 3
+        versionName "1.0.2"
+        ndk { abiFilters(*project.property("reactNativeArchitectures").split(",")) }
+    }
+    buildTypes {
+        // Local, standalone APK for testing. Use a private key before distribution.
+        release { signingConfig signingConfigs.debug }
+    }
+}
+
+dependencies {
+    implementation("com.facebook.react:react-android")
+    implementation("com.facebook.react:hermes-android")
+    implementation("androidx.media3:media3-exoplayer:1.8.0")
+    implementation("com.moizhassan.ffmpeg:ffmpeg-kit-16kb:6.1.1")
+}
