@@ -31,7 +31,7 @@ class StudyModule(private val context: ReactApplicationContext) : ReactContextBa
     )
     @Volatile private var pending: DocumentRequest? = null
     private var speech: TextToSpeech? = null
-    private var voiceReady = false
+    @Volatile private var voiceReady = false
 
     private val listener = object : BaseActivityEventListener() {
         override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
@@ -72,7 +72,15 @@ class StudyModule(private val context: ReactApplicationContext) : ReactContextBa
         context.addActivityEventListener(listener)
         speech = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                voiceReady = (speech?.setLanguage(Locale.US) ?: -1) >= 0
+                val engine = speech ?: return@TextToSpeech
+                voiceReady = runCatching {
+                    val local = engine.voices.orEmpty()
+                        .filter { it.locale.language == Locale.ENGLISH.language &&
+                            !it.isNetworkConnectionRequired &&
+                            TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty() }
+                        .maxWithOrNull(compareBy({ it.locale == Locale.US }, { it.quality }))
+                    local != null && engine.setVoice(local) == TextToSpeech.SUCCESS
+                }.getOrDefault(false)
             }
         }
     }
@@ -182,7 +190,7 @@ class StudyModule(private val context: ReactApplicationContext) : ReactContextBa
     fun say(word: String, promise: Promise) {
         if (voiceReady && speech?.speak(word, TextToSpeech.QUEUE_FLUSH, null, "word") == TextToSpeech.SUCCESS) {
             promise.resolve(true)
-        } else promise.reject("VOICE", "Установите английский голос в настройках синтеза речи Android")
+        } else promise.reject("VOICE", "Установите английский офлайн-голос в настройках синтеза речи Android")
     }
 
     override fun invalidate() {

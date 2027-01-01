@@ -1,6 +1,8 @@
 import React from 'react';
 import {
+  ActivityIndicator,
   Alert,
+  Image,
   NativeModules,
   Pressable,
   StyleSheet,
@@ -27,9 +29,45 @@ export const native = NativeModules.Study as {
   exportAnki(notes: string, openInAnki: boolean): Promise<boolean>;
 };
 export type FileRef = {uri: string; name: string};
-export const Player = requireNativeComponent<ViewProps & {command: string; timeline?: string}>(
+type PlayerProps = ViewProps & {command: string; timeline?: string};
+const StudyVideo = requireNativeComponent<PlayerProps & {onStudyFirstFrame: () => void}>(
   'StudyVideo',
 );
+
+export function Player({
+  command,
+  timeline,
+  cover,
+  preload,
+  ...container
+}: PlayerProps & {cover?: string; preload?: boolean}) {
+  const [ready, setReady] = React.useState(false);
+  const firstFrame = React.useCallback(() => setReady(true), []);
+  return (
+    <View {...container} pointerEvents="none">
+      <StudyVideo
+        style={StyleSheet.absoluteFill}
+        command={command}
+        timeline={timeline}
+        onStudyFirstFrame={firstFrame}
+      />
+      {preload ? (
+        <View style={[StyleSheet.absoluteFill, {backgroundColor: color.bg}]} />
+      ) : !ready ? (
+        <View style={[StyleSheet.absoluteFill, s.center, {backgroundColor: color.panel}]}>
+          {cover && (
+            <Image
+              source={{uri: cover}}
+              style={[StyleSheet.absoluteFill, {opacity: 0.6}]}
+              fadeDuration={0}
+            />
+          )}
+          <ActivityIndicator color={color.white} size="large" />
+        </View>
+      ) : null}
+    </View>
+  );
+}
 export const warn = (e: unknown) =>
   Alert.alert('eng-video-teacher', e instanceof Error ? e.message : String(e));
 export const speak = (word: string) => native.say(word).catch(warn);

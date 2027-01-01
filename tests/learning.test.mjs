@@ -8,6 +8,7 @@ import {
   repeatTimeline,
   restorePause,
   quizRound,
+  quizPlayback,
   answerQuestion,
   quizScore,
   withoutTrainingVideo,
@@ -95,6 +96,26 @@ test('remove only the old implicit half-second pause once', () => {
   assert.equal(restorePause({pause: 2000}), 2000);
 });
 const lookup = (w) => ['translation ' + w];
+test('quiz warms the answered clip silently and starts it without a second seek', () => {
+  assert.equal(quizPlayback(false, false, 0), null);
+  const warm = quizPlayback(false, true, 0);
+  assert.deepEqual(warm, {serial: 1, playing: false});
+  const start = quizPlayback(false, true, 1);
+  assert.deepEqual(start, {serial: warm.serial, playing: true});
+  assert.deepEqual(quizPlayback(false, true, 2), {serial: 2, playing: true});
+  assert.equal(quizPlayback(false, false, 0), null);
+});
+test('automatic clips play once, while restored feedback warms without autoplay', () => {
+  const automatic = quizPlayback(true, false, 0);
+  assert.deepEqual(automatic, {serial: 0, playing: true});
+  assert.deepEqual(quizPlayback(true, true, 0), automatic);
+  assert.deepEqual(quizPlayback(true, false, 1), {serial: 1, playing: true});
+  for (const auto of [true, false]) {
+    const restored = quizPlayback(auto, true, -1);
+    assert.equal(restored.playing, false);
+    assert.deepEqual(quizPlayback(auto, true, 1), {serial: restored.serial, playing: true});
+  }
+});
 for (const type of ['en', 'ru', 'listen', 'clip']) {
   test('quiz ' + type + ' uses unique options including the right answer', () => {
     const quiz = questions(pairs, {}, type, 'all', 0, lookup);

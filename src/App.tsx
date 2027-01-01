@@ -45,7 +45,7 @@ import {
   align,
   restorePause,
 } from './learning';
-import {offline, online, loadWords} from './dictionary';
+import {expressionFor, offline, online, loadWords} from './dictionary';
 import {
   s,
   color,
@@ -542,12 +542,16 @@ function Library() {
           <View style={s.card}>
             <Text style={s.h}>Данные и словарь</Text>
             <Text style={s.sub}>
-              Прогресс хранится на этом телефоне. Онлайн-перевод по запросу отправляет в MyMemory
-              только выбранное слово.
+              Словарь, квизы и тренировки работают без интернета. Прогресс хранится на телефоне.
+              Онлайн-перевод по запросу отправляет в MyMemory только выбранное слово.
             </Text>
             <Text style={s.sub}>
               FreeDict + WikDict · English–Русский 2025.11.23 · Karl Bartel, Wiktionary / DBnary.
-              Сокращённая выборка, CC BY-SA 3.0.
+              Исходные данные под CC BY-SA 3.0.
+            </Text>
+            <Text style={s.sub}>
+              Переводы и словоформы · OpenRussian.org. Объединённый словарь с дополнениями
+              распространяется под CC BY-SA 4.0.
             </Text>
           </View>
         </ScrollView>
@@ -686,7 +690,9 @@ function WordModal({
         .sort((a, b) => Number(b.v.id === video?.id) - Number(a.v.id === video?.id)),
     [data.videos, video, index, word],
   );
-  const meanings = [...new Set([...offline(word), ...(item?.extra ?? [])])];
+  const example = examples[0];
+  const expression = example && expressionFor(word, example.cue.text, example.ru);
+  const meanings = [...new Set([...offline(word, example?.ru), ...(item?.extra ?? [])])];
   async function translate() {
     setLoading(true);
     try {
@@ -710,6 +716,11 @@ function WordModal({
               <IconButton label="Произнести" icon={Volume2} onPress={() => speak(word)} />
               <IconButton icon={X} label="Закрыть" onPress={close} />
             </View>
+            {expression && (
+              <Text selectable style={[s.text, {color: color.accent}]}>
+                {expression.text} — {expression.values.slice(0, 3).join(', ')}
+              </Text>
+            )}
             <Text selectable style={s.h}>
               {meanings.join(' · ') || 'Нет в офлайн-словаре'}
             </Text>

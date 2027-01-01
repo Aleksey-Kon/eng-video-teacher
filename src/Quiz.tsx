@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {View, Text, ScrollView, Pressable, DeviceEventEmitter} from 'react-native';
 import {Volume2, Play, ArrowRight, CheckCircle2} from 'lucide-react-native';
 import {
@@ -12,6 +12,9 @@ import {
   Filter,
   quizRound,
   quizOrder,
+  quizPlayback,
+  tokens,
+  normalize,
   wordsOf,
 } from './learning';
 import {
@@ -24,10 +27,10 @@ import {
   Player,
   Caption,
   StatusRow,
-  speak,
+  native,
   warn,
 } from './ui';
-import {offline} from './dictionary';
+import {offline, quizTerm} from './dictionary';
 const modes = {
   en: 'Английский → русский',
   ru: 'Русский → английский',
@@ -53,8 +56,8 @@ type Props = {
   back: () => void;
   update: (w: string, patch: Partial<RecordWord>) => void;
 };
-function lookup(word: string, vocab: Vocabulary) {
-  const values = offline(word);
+function lookup(word: string, vocab: Vocabulary, russian?: string) {
+  const values = offline(word, russian);
   return values.length ? values : vocab[word]?.extra ?? [];
 }
 
@@ -64,7 +67,7 @@ export function createQuizSession(
   mode: QuizType | 'training',
   filter: Filter = 'all',
 ): QuizSession {
-  const round = quizRound(videos, vocab, mode, filter, (w) => lookup(w, vocab));
+  const round = quizRound(videos, vocab, mode, filter, (w, pair) => quizTerm(w, pair, vocab[w]));
   return {round, index: 0, answers: []};
 }
 
@@ -78,8 +81,13 @@ export function Quiz({videos, training, vocab, openWord, back, update}: Props) {
   const {round, index, answers} = session;
   const score = quizScore(session);
   const answer = answers[index];
+  const scroll = useRef<ScrollView>(null);
+  const playerTop = useRef(0);
+  const pendingScroll = useRef(false);
+  const [viewportHeight, setViewportHeight] = useState(0);
   // Restoring feedback should not automatically replay an answered clip.
   const [replay, setReplay] = useState(() => (answer ? -1 : 0));
+  const [useRecording, setUseRecording] = useState(false);
   const q = round[index];
   const v = videos.find((video) => video.id === q?.videoId) ?? videos[0]!;
   const mode = q?.type ?? type;
@@ -93,8 +101,15 @@ export function Quiz({videos, training, vocab, openWord, back, update}: Props) {
     setReplay(0);
   }
   useEffect(() => {
-    if (!answer && q?.type === 'listen') speak(q.word);
-  }, [q, answer]);
+    if (answer || q?.type !== 'listen' || useRecording) return;
+    let active = true;
+    native.say(q.word).catch(() => {
+      if (active) setUseRecording(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [q, answer, useRecording]);
   function choose(option: string) {
     const next = answerQuestion(session, option);
     if (!q || next === session) return;
@@ -104,7 +119,19 @@ export function Quiz({videos, training, vocab, openWord, back, update}: Props) {
     const field = good ? 'right' : 'wrong';
     update(q.word, {[field]: (vocab[q.word]?.[field] ?? 0) + 1});
   }
-  const showVideo = q && ((mode === 'clip' && replay >= 0) || replay > 0);
+  const listenClip = mode === 'listen' && useRecording;
+  const playback = quizPlayback(mode === 'clip' || listenClip, !!answer, replay);
+  function scrollToPlayer() {
+    pendingScroll.current = false;
+    scroll.current?.scrollTo({y: playerTop.current, animated: false});
+  }
+  function playFragment() {
+    // The preloaded player moves into the layout on first use. Wait for its new position.
+    if (playback?.playing && !pendingScroll.current) scrollToPlayer();
+    else pendingScroll.current = true;
+    // Restored feedback starts at -1. A manual replay must be positive even then.
+    setReplay((serial) => Math.max(1, serial + 1));
+  }
   const stages = useMemo(
     () => quizOrder.filter((t) => round.some((item) => item.type === t)),
     [round],
@@ -125,7 +152,13 @@ export function Quiz({videos, training, vocab, openWord, back, update}: Props) {
   return (
     <View style={s.screen}>
       <Header title={training ? 'Тренировка' : 'Квиз'} back={back} />
-      <ScrollView key={index} contentContainerStyle={s.page}>
+      <ScrollView
+        key={index}
+        ref={scroll}
+        removeClippedSubviews={false}
+        contentContainerStyle={s.page}
+        onLayout={(e) => setViewportHeight(e.nativeEvent.layout.height)}
+      >
         {training && (
           <Text style={s.sub} numberOfLines={2}>
             {training.title}
@@ -181,31 +214,72 @@ export function Quiz({videos, training, vocab, openWord, back, update}: Props) {
             <Text style={s.eyebrow}>
               Вопрос {index + 1} / {round.length} · Верно {score}
             </Text>
-            {showVideo && (
+            {playback && (
               <Player
-                style={{width: '100%', aspectRatio: 16 / 9, backgroundColor: 'black'}}
+                cover={v.cover}
+                preload={!playback.playing}
+                onLayout={(e) => {
+                  if (!playback.playing) return;
+                  playerTop.current = e.nativeEvent.layout.y;
+                  if (pendingScroll.current) scrollToPlayer();
+                }}
+                style={{
+                  width: '100%',
+                  maxWidth: viewportHeight ? viewportHeight * (16 / 9) : undefined,
+                  maxHeight: viewportHeight || undefined,
+                  alignSelf: 'center',
+                  aspectRatio: 16 / 9,
+                  // Keep the TextureView attached at playback size so it can decode while paused.
+                  ...(!playback.playing && ({position: 'absolute', top: 0, zIndex: -1} as const)),
+                }}
                 command={JSON.stringify({
                   id: v.id,
                   uri: v.uri,
-                  serial: replay,
+                  serial: playback.serial,
                   start: q.pair.en.start,
                   end: q.pair.en.end,
                   lang: 'en',
-                  playing: true,
+                  playing: playback.playing,
+                  preload: !playback.playing,
                 })}
               />
             )}
-            {q.type === 'listen' ? (
-              <Button icon={Volume2} title="Прослушать слово" onPress={() => speak(q.word)} />
-            ) : q.type === 'clip' ? (
+            {q.type === 'listen' && !answer && (
+              <>
+                {listenClip && (
+                  <Text style={s.sub}>
+                    Прослушайте реплику и выберите перевод пропущенного слова.
+                  </Text>
+                )}
+                <Text style={s.h}>
+                  {tokens(q.pair.en.text)
+                    .map((t) => (normalize(t) === q.word ? '____' : t))
+                    .join('')}
+                </Text>
+              </>
+            )}
+            {q.type === 'listen' && !listenClip ? (
               <Button
-                icon={Play}
-                secondary
-                title="Повторить фрагмент"
-                onPress={() => setReplay(replay + 1)}
+                icon={Volume2}
+                title="Прослушать слово"
+                onPress={() =>
+                  native.say(q.word).catch(() => {
+                    if (answer) playFragment();
+                    setUseRecording(true);
+                  })
+                }
               />
+            ) : q.type === 'clip' || listenClip ? (
+              <Button icon={Play} secondary title="Повторить фрагмент" onPress={playFragment} />
             ) : (
-              <Text style={s.title}>{q.type === 'en' ? q.word : lookup(q.word, vocab)[0]}</Text>
+              <>
+                <Text style={s.title}>
+                  {q.type === 'en' ? q.word : q.meaning ?? lookup(q.word, vocab)[0]}
+                </Text>
+                {!answer && (
+                  <Text style={s.sub}>{q.type === 'en' ? q.pair.en.text : q.pair.ru?.text}</Text>
+                )}
+              </>
             )}
             {q.options.map((option, i) => (
               <Pressable
@@ -244,7 +318,7 @@ export function Quiz({videos, training, vocab, openWord, back, update}: Props) {
                   <>
                     <Pressable onPress={() => inspect(q.word)}>
                       <Text style={s.text}>
-                        {q.word} — {lookup(q.word, vocab).join(', ')}
+                        {q.word} — {lookup(q.word, vocab, q.pair.ru?.text).slice(0, 5).join(', ')}
                       </Text>
                     </Pressable>
                     <StatusRow
@@ -255,18 +329,14 @@ export function Quiz({videos, training, vocab, openWord, back, update}: Props) {
                 )}
                 <Caption text={q.pair.en.text} vocab={vocab} onWord={inspect} />
                 <Text style={mode === 'clip' ? s.text : s.sub}>{q.pair.ru?.text}</Text>
-                {mode !== 'clip' && (
-                  <Button
-                    title="Смотреть фрагмент"
-                    secondary
-                    icon={Play}
-                    onPress={() => setReplay(replay + 1)}
-                  />
+                {mode !== 'clip' && !listenClip && (
+                  <Button title="Смотреть фрагмент" secondary icon={Play} onPress={playFragment} />
                 )}
                 <Button
                   title={index + 1 === round.length ? 'Итоги' : 'Далее'}
                   icon={ArrowRight}
                   onPress={() => {
+                    pendingScroll.current = false;
                     save({...session, index: index + 1});
                     setReplay(0);
                   }}

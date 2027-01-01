@@ -1,183 +1,138 @@
-import {normalize} from './learning';
-let dictionary: Record<string, string[]> = {};
-const common: Record<string, string> = {
-  i: 'я',
-  a: 'неопределённый артикль|один',
-  an: 'неопределённый артикль',
-  the: 'определённый артикль',
-  it: 'это|оно',
-  he: 'он',
-  she: 'она',
-  we: 'мы',
-  they: 'они',
-  you: 'ты|вы|тебе|вам',
-  me: 'меня|мне',
-  my: 'мой|моя',
-  your: 'твой|ваш',
-  its: 'его|её',
-  that: 'что|тот|это',
-  this: 'это|этот',
-  these: 'эти',
-  those: 'те',
-  and: 'и|а',
-  or: 'или',
-  but: 'но|кроме',
-  to: 'к|чтобы|частица инфинитива',
-  of: 'из|от|указывает на принадлежность',
-  at: 'у|в|на',
-  for: 'для|за',
-  in: 'в|внутри',
-  on: 'на|включено',
-  as: 'как|поскольку',
-  so: 'так|поэтому|настолько',
-  if: 'если',
-  with: 'с|вместе с',
-  just: 'просто|только что',
-  no: 'нет|никакой',
-  not: 'не',
-  much: 'много|гораздо',
-  more: 'больше|ещё',
-  what: 'что|какой',
-  will: 'буду|воля',
-  do: 'делать|вспомогательный глагол',
-  does: 'делает',
-  did: 'делал|сделал',
-  done: 'сделано|готово',
-  doing: 'делая|занятие',
-  is: 'есть|является',
-  am: 'есть (я)',
-  are: 'есть|являются',
-  was: 'был|была',
-  were: 'были',
-  be: 'быть',
-  been: 'был|была|были',
-  being: 'существо|будучи',
-  has: 'имеет|у него есть',
-  had: 'имел|было',
-  have: 'иметь|у меня есть',
-  can: 'мочь|уметь|банка',
-  could: 'мог бы|мог',
-  would: 'бы|хотел бы',
-  should: 'следует|должен',
-  may: 'можно|может быть|май',
-  might: 'возможно|мог бы',
-  must: 'должен|необходимо',
-  like: 'нравиться|как|похожий',
-  want: 'хотеть|желать',
-  see: 'видеть|понимать',
-  saw: 'увидел|пила',
-  seen: 'увиденный|видел',
-  think: 'думать|считать',
-  thought: 'мысль|думал',
-  thing: 'вещь|предмет|дело',
-  go: 'идти|ехать',
-  goes: 'идёт|едет',
-  went: 'пошёл|поехал',
-  gone: 'ушёл|исчез',
-  going: 'иду|собираюсь',
-  get: 'получить|добраться|стать',
-  got: 'получил|добрался',
-  look: 'смотреть|взгляд',
-  know: 'знать|понимать',
-  knew: 'знал',
-  way: 'путь|способ',
-  come: 'приходить|приезжать',
-  came: 'пришёл|приехал',
-  coming: 'приближается|идущий',
-  take: 'брать|взять',
-  took: 'взял',
-  tell: 'рассказать|сказать',
-  told: 'сказал|рассказал',
-  say: 'сказать|говорить',
-  said: 'сказал|сказала',
-  make: 'делать|создавать',
-  made: 'сделал|сделанный',
-  let: 'позволить|давай',
-  feel: 'чувствовать|ощущать',
-  well: 'хорошо|ну|колодец',
-  right: 'правильно|правый|право',
-  now: 'сейчас|теперь',
-  back: 'назад|спина',
-  up: 'вверх|наверху',
-  out: 'наружу|вне',
-  about: 'о|примерно',
-  all: 'все|всё',
-  little: 'маленький|мало',
-  train: 'поезд|тренировать',
-  house: 'дом|здание',
-  need: 'нуждаться|нужно|потребность',
-  there: 'там|туда',
-  here: 'здесь|сюда',
-  how: 'как|насколько',
-  why: 'почему|зачем',
-  when: 'когда',
-  where: 'где|куда',
-  who: 'кто',
-  one: 'один|единица',
-  too: 'тоже|слишком',
-  time: 'время|раз',
-  sure: 'уверен|конечно',
-  good: 'хороший|добро',
-  really: 'действительно|правда',
-  yes: 'да',
-  yeah: 'да|ага',
-  okay: 'хорошо|ладно',
-  okayish: 'сойдёт',
-  hey: 'эй|привет',
-  oh: 'о|ой',
-  wait: 'ждать|подожди',
-  still: 'всё ещё|неподвижный',
-  "i'm": 'я|я являюсь',
-  "i've": 'у меня есть|я уже',
-  "i'll": 'я буду',
-  "i'd": 'я бы',
-  "you'll": 'ты будешь|вы будете',
-  "you're": 'ты|вы',
-  "you've": 'у тебя есть',
-  "we're": 'мы',
-  "we'll": 'мы будем',
-  "we've": 'у нас есть',
-  "they're": 'они',
-  "he's": 'он',
-  "she's": 'она',
-  "it's": 'это|оно',
-  "that's": 'это|то есть',
-  "there's": 'есть|имеется',
-  "what's": 'что|что такое',
-  "let's": 'давай|давайте',
-  "don't": 'не делай|не',
-  "doesn't": 'не делает',
-  "didn't": 'не сделал',
-  "can't": 'не могу|нельзя',
-  "won't": 'не будет',
-  "wouldn't": 'не стал бы',
-  "couldn't": 'не мог',
-  "isn't": 'не является',
-  "aren't": 'не являются',
-  "wasn't": 'не был',
-  "haven't": 'ещё не',
+import {normalize, wordsOf} from './learning.ts';
+import type {Pair, QuizTerm, RecordWord} from './learning.ts';
+
+type Index = {
+  words: Record<string, string[]>;
+  aliases: Record<string, string>;
+  forms: Record<string, string>;
+  weak: string[];
+  priority: string[];
 };
+
+let words: Index['words'] = {};
+let aliases: Index['aliases'] = {};
+let forms: Index['forms'] = {};
+let weak = new Set<string>();
+let priority = new Set<string>();
+
 export function loadWords(raw: string) {
-  dictionary = JSON.parse(raw);
-  for (const [key, value] of Object.entries(common)) dictionary[key] = value.split('|');
+  const data: Index = JSON.parse(raw);
+  words = data.words;
+  aliases = data.aliases;
+  forms = data.forms;
+  weak = new Set(data.weak);
+  priority = new Set(data.priority);
 }
-export function offline(input: string): string[] {
-  const word = normalize(input);
-  const exact = (w: string) =>
-    Object.prototype.hasOwnProperty.call(dictionary, w) ? dictionary[w] : undefined;
-  const direct = exact(word);
-  if (direct) return direct;
-  const root = word.replace(/('s|ing|ed|s)$/, '');
-  if (root !== word) {
-    return (
-      exact(root) ??
-      exact(root + 'e') ??
-      exact(root.replace(/(.)\1$/, '$1')) ??
-      exact(root.replace(/ie?$/, 'y')) ??
-      []
-    );
+
+function own<T>(table: Record<string, T>, key: string) {
+  return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
+}
+
+function lemma(word: string) {
+  return own(aliases, word) ?? word;
+}
+
+function headword(input: string) {
+  const word = normalize(input.trim());
+  return word.endsWith("'s") && !own(words, word) ? word.slice(0, -2) : word;
+}
+
+function translations(word: string) {
+  const direct = own(words, word);
+  const base = lemma(word);
+  if (base === word) return direct ?? [];
+  const root = own(words, base) ?? [];
+  if (!direct || weak.has(word)) return root;
+  return [...new Set([...direct, ...root])];
+}
+
+const russianWords = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/\u0301/g, '')
+    .match(/[а-я]+(?:-[а-я]+)*/g) ?? [];
+
+function matchesForm(base: string, actual: string) {
+  if (base === actual) return true;
+  const pattern = forms[base];
+  if (!pattern) return false;
+  const split = pattern.indexOf('|');
+  return (
+    actual.startsWith(pattern.slice(0, split)) && pattern.includes('|' + actual.slice(split) + '|')
+  );
+}
+
+// Only reorder real dictionary senses. A nearby subtitle alone is never a word translation.
+function rank(values: string[], line: string) {
+  const tokens = russianWords(line);
+  let best = -1;
+  let score = 0;
+  if (tokens.length) {
+    values.forEach((value, i) => {
+      const phrase = russianWords(value);
+      if (!phrase.length || (phrase.length === 1 && phrase[0]!.length < 2)) return;
+      for (let j = 0; j + phrase.length <= tokens.length; j++) {
+        if (!phrase.every((base, n) => matchesForm(base, tokens[j + n]!))) continue;
+        const weight =
+          phrase.length * 2 + Number(phrase.every((base, n) => base === tokens[j + n]));
+        if (weight > score) {
+          score = weight;
+          best = i;
+        }
+      }
+    });
   }
-  return [];
+  if (best > 0) values = [values[best]!, ...values.slice(0, best), ...values.slice(best + 1)];
+  return {values, matched: best >= 0};
+}
+
+export function offline(input: string, russian = ''): string[] {
+  const values = translations(headword(input));
+  return russian ? rank(values, russian).values : values;
+}
+
+export function expressionFor(word: string, english: string, russian = '') {
+  const tokens = wordsOf(english);
+  const i = tokens.indexOf(normalize(word));
+  if (i < 0) return;
+  for (let n = Math.min(4, tokens.length); n >= 2; n--) {
+    for (let start = Math.max(0, i - n + 1); start <= i && start + n <= tokens.length; start++) {
+      const phrase = tokens.slice(start, start + n);
+      const text = phrase.join(' ');
+      phrase[0] = lemma(phrase[0]!);
+      const key = own(words, text) ? text : phrase.join(' ');
+      const entry = own(words, key);
+      if (!entry || weak.has(key)) continue;
+      const {values, matched} = rank(entry, russian);
+      if (matched || priority.has(key)) return {text, values};
+    }
+  }
+}
+
+const grammar = new Set(
+  'a an the to of in on at for and or as if by is am are was were be been being has have had do does did i it we you he she they me my your his her its our their him them this that there so oh uh um ah'.split(
+    ' ',
+  ),
+);
+
+export function quizTerm(input: string, pair: Pair, item?: RecordWord): QuizTerm | null {
+  const word = headword(input);
+  const root = lemma(word);
+  if (!item?.status && !item?.wrong && (grammar.has(word) || word.length < 2)) return null;
+  let values = translations(word);
+  const supplemental = !values.length;
+  if (supplemental) values = item?.extra ?? [];
+  if (!values.length) return null;
+  const result = rank(values, pair.ru?.text ?? '');
+  if (!result.matched) {
+    if (supplemental || weak.has(root) || grammar.has(word) || word.includes("'")) return null;
+    // Without a matching subtitle only use unambiguous entries or curated short glosses.
+    if (values.length > 1 && ((!priority.has(word) && !priority.has(root)) || values.length > 2))
+      return null;
+    if (expressionFor(input, pair.en.text, pair.ru?.text)) return null;
+  }
+  return {values: result.values, lemma: root, matched: result.matched};
 }
 export async function online(word: string): Promise<string[]> {
   const response = await fetch(

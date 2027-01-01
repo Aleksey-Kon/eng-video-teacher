@@ -38,9 +38,11 @@ export type Video = {
 export type QuizType = 'en' | 'ru' | 'listen' | 'clip';
 export type Filter = 'all' | 'new' | 'hard' | 'wrong' | 'seen';
 export const quizOrder: QuizType[] = ['en', 'ru', 'listen', 'clip'];
+export type QuizTerm = {values: string[]; lemma: string; matched: boolean};
+type QuizLookup = (word: string, pair: Pair) => QuizTerm | string[] | null;
 export type Question = {pair: Pair; options: string[]; correct: string} & (
   | {type: 'clip'}
-  | {type: Exclude<QuizType, 'clip'>; word: string}
+  | {type: Exclude<QuizType, 'clip'>; word: string; meaning?: string}
 );
 export type QuizSession = {
   round: (Question & {videoId: string})[];
@@ -49,6 +51,12 @@ export type QuizSession = {
   answers: string[];
 };
 export type TrainingSessions = Record<string, QuizSession>;
+
+// Prepare a hidden, paused player after answering. Reuse its seek serial on the first tap.
+export function quizPlayback(automatic: boolean, answered: boolean, replay: number) {
+  if (replay > 0 || (automatic && replay === 0)) return {serial: replay, playing: true};
+  return answered ? {serial: 1, playing: false} : null;
+}
 
 export function answerQuestion(session: QuizSession, option: string): QuizSession {
   const {round, index, answers} = session;
@@ -251,6 +259,15 @@ function eligible(word: string, vocab: Vocabulary, filter: Filter) {
   return true;
 }
 
+function answerKey(text: string) {
+  return text
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/\u0301/g, '')
+    .replace(/[^а-яa-z0-9]+/g, ' ')
+    .trim();
+}
+
 // Each answer belongs to the entire playback interval. Dictionary coverage and the first
 // occurrence of individual words have no bearing on the available fragment translations.
 function clipQuestions(
@@ -260,18 +277,111 @@ function clipQuestions(
   position: number,
 ): Question[] {
   const pool = shuffle(pairs.filter((p) => p.ru?.text.trim() && wordsOf(p.en.text).length));
-  const answers = [...new Set(pool.map((p) => p.ru!.text))];
-  if (answers.length < 2) return [];
+  const answers = new Map<string, string>();
+  const translations = new Map<string, Set<string>>();
+  for (const pair of pool) {
+    const text = pair.ru!.text,
+      en = answerKey(pair.en.text),
+      ru = answerKey(text);
+    if (!ru) continue;
+    answers.set(ru, text);
+    if (!translations.has(en)) translations.set(en, new Set());
+    translations.get(en)!.add(ru);
+  }
+  if (answers.size < 2) return [];
+  const choices = [...answers];
   const quiz: Question[] = [];
   const seen = new Set<string>();
   for (const pair of pool) {
     const correct = pair.ru!.text;
-    if (seen.has(correct) || (filter === 'seen' && pair.en.end > position)) continue;
+    const key = answerKey(correct);
+    if (!key || seen.has(key) || (filter === 'seen' && pair.en.end > position)) continue;
     if (!wordsOf(pair.en.text).some((w) => eligible(w, vocab, filter))) continue;
-    const options = shuffle(answers.filter((x) => x !== correct)).slice(0, 3);
+    const synonyms = translations.get(answerKey(pair.en.text))!;
+    const options: string[] = [];
+    const start = Math.floor(Math.random() * choices.length);
+    for (let n = 0; n < choices.length; n++) {
+      const [other, text] = choices[(start + n) % choices.length]!;
+      if (!synonyms.has(other)) options.push(text);
+      if (options.length === 3) break;
+    }
+    if (!options.length) continue;
     quiz.push({type: 'clip', pair, correct, options: shuffle([...options, correct])});
-    seen.add(correct);
+    seen.add(key);
     if (quiz.length === 10) break;
+  }
+  return quiz;
+}
+
+type Candidate = QuizTerm & {word: string; pair: Pair};
+
+function wordPool(pairs: Pair[], lookup: QuizLookup, seenUntil: number) {
+  const pool = new Map<string, Candidate>();
+  for (const pair of pairs) {
+    for (const word of wordsOf(pair.en.text)) {
+      const previous = pool.get(word);
+      // An unseen occurrence may supply an option, but must never replace a watched example.
+      if (
+        previous &&
+        previous.pair.en.end <= seenUntil &&
+        (previous.matched || pair.en.end > seenUntil)
+      )
+        continue;
+      const entry = lookup(word, pair);
+      if (!entry) continue;
+      const term = Array.isArray(entry) ? {values: entry, lemma: word, matched: false} : entry;
+      if (!term.values[0]) continue;
+      if (
+        !previous ||
+        term.matched ||
+        (pair.en.end <= seenUntil && previous.pair.en.end > seenUntil)
+      )
+        pool.set(word, {word, pair, ...term});
+    }
+  }
+  return [...pool.values()];
+}
+
+function wordQuestions(
+  pool: Candidate[],
+  vocab: Vocabulary,
+  type: Exclude<QuizType, 'clip'>,
+  filter: Filter,
+  position: number,
+): Question[] {
+  const candidates = shuffle([...pool]);
+  const targets = candidates
+    .filter((term) => term.matched)
+    .concat(candidates.filter((term) => !term.matched));
+  const label = (term: Candidate) => (type === 'ru' ? term.word : term.values[0]!);
+  const quiz: Question[] = [],
+    seen = new Set<string>(),
+    meanings = new Set<string>();
+  for (const term of targets) {
+    const {word, pair, lemma, values} = term;
+    if (filter === 'seen' && pair.en.end > position) continue;
+    if (!eligible(word, vocab, filter)) continue;
+    const meaning = values[0]!,
+      key = answerKey(meaning);
+    if (!key || seen.has(lemma) || meanings.has(key)) continue;
+    const correct = label(term);
+    const options = [correct];
+    const senses = new Set(values.map(answerKey));
+    const families = new Set([lemma]);
+    const start = Math.floor(Math.random() * candidates.length);
+    for (let n = 0; n < candidates.length && options.length < 4; n++) {
+      const other = candidates[(start + n) % candidates.length]!;
+      if (families.has(other.lemma) || other.values.some((t) => senses.has(answerKey(t)))) continue;
+      options.push(label(other));
+      other.values.forEach((t) => senses.add(answerKey(t)));
+      families.add(other.lemma);
+    }
+    if (options.length > 1) {
+      seen.add(lemma);
+      meanings.add(key);
+      quiz.push({type, pair, word, meaning, correct, options: shuffle(options)});
+      if (quiz.length === 10) break;
+    }
   }
   return quiz;
 }
@@ -282,40 +392,24 @@ export function questions(
   type: QuizType,
   filter: Filter,
   position: number,
-  lookup: (w: string) => string[],
+  lookup: QuizLookup,
 ): Question[] {
   if (type === 'clip') return clipQuestions(pairs, vocab, filter, position);
-  const pool = new Map<string, Pair>();
+  const pool = wordPool(pairs, lookup, filter === 'seen' ? position : Infinity);
+  return wordQuestions(pool, vocab, type, filter, position);
+}
+
+// Playback can fall back to a nearby cue. Quizzes shouldn't grade a neighbouring line.
+function quizPairs(cues: Cue[], video: Video) {
+  const pairs = align(cues, video.ru, video.offset);
   for (const pair of pairs) {
-    for (const w of wordsOf(pair.en.text)) {
-      if (!pool.has(w) && lookup(w).length) pool.set(w, pair);
-    }
+    if (
+      pair.ru &&
+      (pair.ru.end <= pair.en.start + video.offset || pair.ru.start >= pair.en.end + video.offset)
+    )
+      pair.ru = null;
   }
-  const candidates = shuffle([...pool.keys()]);
-  const label = (w: string) => (type === 'ru' ? w : lookup(w)[0]!);
-  const quiz: Question[] = [],
-    seen = new Set<string>();
-  for (const word of candidates) {
-    const pair = pool.get(word)!;
-    if (filter === 'seen' && pair.en.end > position) continue;
-    if (!eligible(word, vocab, filter)) continue;
-    const correct = label(word);
-    if (seen.has(correct)) continue;
-    const options = [correct];
-    const start = Math.floor(Math.random() * candidates.length);
-    for (let n = 0; n < candidates.length && options.length < 4; n++) {
-      const other = candidates[(start + n) % candidates.length]!;
-      if (lookup(other).some((t) => lookup(word).includes(t))) continue;
-      const option = label(other);
-      if (!options.includes(option)) options.push(option);
-    }
-    if (options.length > 1) {
-      seen.add(correct);
-      quiz.push({type, pair, word, correct, options: shuffle(options)});
-      if (quiz.length === 10) break;
-    }
-  }
-  return quiz;
+  return pairs;
 }
 
 export function quizRound(
@@ -323,29 +417,39 @@ export function quizRound(
   vocab: Vocabulary,
   mode: QuizType | 'training',
   filter: Filter,
-  lookup: (w: string) => string[],
+  lookup: QuizLookup,
 ) {
-  const sources = videos.map((video) => ({
-    video,
-    lines: align(video.en, video.ru, video.offset),
-    fragments: align(sentences(video.en), video.ru, video.offset),
-  }));
+  const owners = new Map<Pair, string>();
+  const lines: Pair[] = [],
+    fragments: Pair[] = [];
+  for (const video of videos) {
+    if (mode !== 'clip') {
+      for (const pair of quizPairs(video.en, video)) {
+        lines.push(pair);
+        owners.set(pair, video.id);
+      }
+    }
+    if (mode === 'clip' || mode === 'training') {
+      for (const pair of quizPairs(sentences(video.en), video)) {
+        if (!pair.ru) continue;
+        fragments.push(pair);
+        owners.set(pair, video.id);
+      }
+    }
+  }
+  if (mode === 'training') {
+    shuffle(lines);
+    filter = 'all';
+  }
+  const position = videos[0]?.position ?? 0;
+  const pool = wordPool(lines, lookup, filter === 'seen' ? position : Infinity);
   const types = mode === 'training' ? quizOrder : [mode];
   return types.flatMap((type) => {
-    const owners = new Map<Pair, string>();
-    for (const {video, lines, fragments} of sources) {
-      for (const pair of type === 'clip' ? fragments : lines) owners.set(pair, video.id);
-    }
-    const pool = [...owners.keys()];
-    if (mode === 'training') shuffle(pool);
-    return questions(
-      pool,
-      vocab,
-      type,
-      mode === 'training' ? 'all' : filter,
-      videos[0]?.position ?? 0,
-      lookup,
-    ).map((q) => ({...q, videoId: owners.get(q.pair)!}));
+    const items =
+      type === 'clip'
+        ? clipQuestions(fragments, vocab, filter, position)
+        : wordQuestions(pool, vocab, type, filter, position);
+    return items.map((q) => ({...q, videoId: owners.get(q.pair)!}));
   });
 }
 export function clock(ms: number) {

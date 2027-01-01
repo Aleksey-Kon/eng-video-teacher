@@ -368,6 +368,7 @@ export function Watch({
       >
         <Player
           style={{flex: 1}}
+          cover={v.cover}
           timeline={schedule}
           command={JSON.stringify({
             ...cmd,

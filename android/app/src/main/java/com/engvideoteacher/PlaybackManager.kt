@@ -20,14 +20,26 @@ import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.uimanager.SimpleViewManager
 import com.facebook.react.uimanager.ThemedReactContext
+import com.facebook.react.uimanager.UIManagerHelper
 import com.facebook.react.uimanager.annotations.ReactProp
+import com.facebook.react.uimanager.events.Event
 import org.json.JSONObject
 import org.json.JSONArray
 import java.io.File
 
+private const val FIRST_FRAME = "topStudyFirstFrame"
+
+private class FirstFrameEvent(surfaceId: Int, tag: Int) : Event<FirstFrameEvent>(surfaceId, tag) {
+    override fun getEventName() = FIRST_FRAME
+    override fun getEventData() = Arguments.createMap()
+}
+
 class PlaybackManager : SimpleViewManager<PlaybackView>() {
     override fun getName() = "StudyVideo"
     override fun createViewInstance(context: ThemedReactContext) = PlaybackView(context)
+
+    override fun getExportedCustomDirectEventTypeConstants(): Map<String, Any> =
+        mapOf(FIRST_FRAME to mapOf("registrationName" to "onStudyFirstFrame"))
 
     @ReactProp(name = "command")
     fun applyCommand(view: PlaybackView, value: String?) {
@@ -86,6 +98,7 @@ class PlaybackView(private val react: ThemedReactContext) :
     private var lastMovement = 0L
     private var recovered = false
     private var background = false
+    private var frameShown = false
 
     // Audio focus belongs to the whole view, never to two competing decoder instances.
     private val audio = react.getSystemService(AudioManager::class.java)
@@ -165,8 +178,18 @@ class PlaybackView(private val react: ThemedReactContext) :
             if (isPlaying && this === current) schedulePreload()
         }
 
+        override fun onRenderedFirstFrame() {
+            if (closed || released || this !== current || frameShown) return
+            // A prepared audio track alone doesn't mean the TextureView has a picture.
+            val dispatcher = UIManagerHelper.getEventDispatcherForReactTag(react, id) ?: return
+            dispatcher.dispatchEvent(FirstFrameEvent(UIManagerHelper.getSurfaceId(react), id))
+            frameShown = true
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             if (released || closed) return
+            // A failed speculative read should only be retried/reported on an explicit play.
+            if (this === current && command?.optBoolean("preload") == true) return
             if (this === standby) {
                 // Some phones allow only one hardware decoder. Keep the main player usable.
                 disablePreload()
@@ -309,7 +332,7 @@ class PlaybackView(private val react: ThemedReactContext) :
         pauseMs = cmd.optLong("pauseMs", 0).coerceIn(0, 2000)
         if (inGap && wanted && !manual && clip == target && next != null) return
         cancelAdvance()
-        if (manual || clip != target) {
+        if (manual || clip != target || (wanted && current.player.playerError != null)) {
             serial = sequence
             activate(clip)
         }
