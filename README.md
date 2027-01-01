@@ -4,6 +4,8 @@
 
 [MIT-CR 2.0](./LICENSE) · Использование и форки разрешены только в некоммерческих целях.
 
+Код сделан Chat GPT 6.3 astra
+
 <p align="center">
   <img src="./.assets/library.png" alt="Видеотека с прогрессом просмотра двух серий" width="29%" />
   <img src="./.assets/subtitles.png" alt="«Отель Хазбин» с английскими и русскими субтитрами" width="30%" />
