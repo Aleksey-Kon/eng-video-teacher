@@ -24,6 +24,13 @@ export function restorePause(saved: {pause?: number; pauseVersion?: number}) {
 export type Status = 'known' | 'hard' | 'new';
 export type RecordWord = {status?: Status; right: number; wrong: number; extra?: string[]};
 export type Vocabulary = Record<string, RecordWord>;
+
+export function withoutWord(vocab: Vocabulary, word: string): Vocabulary {
+  const next = {...vocab};
+  delete next[word];
+  return next;
+}
+
 export type Video = {
   id: string;
   name: string;

@@ -12,6 +12,7 @@ import {
   answerQuestion,
   quizScore,
   withoutTrainingVideo,
+  withoutWord,
   parseSrt,
   questions,
   repeatClip,
@@ -19,6 +20,18 @@ import {
   wordsOf,
 } from '../src/learning.ts';
 const cue = (start, end, text) => ({start, end, text});
+test('deleting a dictionary entry removes its status, counters and translations only for that form', () => {
+  const vocab = {
+    run: {status: 'hard', right: 3, wrong: 2, extra: ['бегать']},
+    running: {status: 'new', right: 0, wrong: 1},
+    tree: {right: 1, wrong: 0},
+  };
+  const saved = JSON.parse(JSON.stringify(withoutWord(vocab, 'run')));
+  assert.deepEqual(saved, {running: vocab.running, tree: vocab.tree});
+  assert.equal(vocab.run.wrong, 2);
+  assert.deepEqual(withoutWord(saved, 'run'), saved);
+  assert.deepEqual(withoutWord(withoutWord(saved, 'tree'), 'running'), {});
+});
 const en = [
   cue(1000, 1900, 'Go'),
   cue(2000, 3100, 'home!'),

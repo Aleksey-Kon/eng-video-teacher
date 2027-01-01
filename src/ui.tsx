@@ -68,8 +68,9 @@ export function Player({
     </View>
   );
 }
+export const appName = 'English Video Teacher';
 export const warn = (e: unknown) =>
-  Alert.alert('eng-video-teacher', e instanceof Error ? e.message : String(e));
+  Alert.alert(appName, e instanceof Error ? e.message : String(e));
 export const speak = (word: string) => native.say(word).catch(warn);
 export const color = {
   bg: '#0F0F19',

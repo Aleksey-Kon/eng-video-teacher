@@ -40,6 +40,7 @@ import {
   TrainingSessions,
   quizScore,
   withoutTrainingVideo,
+  withoutWord,
   clock,
   wordsOf,
   align,
@@ -49,6 +50,7 @@ import {expressionFor, offline, online, loadWords} from './dictionary';
 import {
   s,
   color,
+  appName,
   AppSwitch,
   Button,
   IconButton,
@@ -233,6 +235,20 @@ function Library() {
   }
   function saveTraining(key: string, session: QuizSession) {
     setData((old) => ({...old, training: {...old.training, [key]: session}}));
+  }
+  function removeWord(key: string) {
+    Alert.alert(
+      'Удалить «' + key + '» из словаря?',
+      'Отметка, статистика слова и сохранённые онлайн-переводы удалятся. Встроенный перевод останется доступен.',
+      [
+        {text: 'Отмена', style: 'cancel'},
+        {
+          text: 'Удалить',
+          style: 'destructive',
+          onPress: () => setData((old) => ({...old, vocab: withoutWord(old.vocab, key)})),
+        },
+      ],
+    );
   }
   function startTraining(video?: Video) {
     const key = video?.id ?? 'all';
@@ -481,15 +497,19 @@ function Library() {
             </Text>
           }
           renderItem={({item: k}) => (
-            <Pressable onPress={() => openWord(k)} style={[s.card, s.row]}>
-              <View style={{flex: 1}}>
+            <View style={[s.card, s.row, {paddingVertical: 12}]}>
+              <Pressable accessibilityRole="button" onPress={() => openWord(k)} style={{flex: 1}}>
                 <Text style={[s.h, {color: color[vocab[k]?.status ?? 'white']}]}>{k}</Text>
                 <Text style={s.sub} numberOfLines={1}>
                   {[...offline(k), ...(vocab[k]?.extra ?? [])].join(', ')}
                 </Text>
-              </View>
-              <ChevronRight color={color.dim} />
-            </Pressable>
+              </Pressable>
+              <IconButton
+                icon={Trash2}
+                label={'Удалить «' + k + '» из словаря'}
+                onPress={() => removeWord(k)}
+              />
+            </View>
           )}
         />
       ) : (
@@ -553,6 +573,10 @@ function Library() {
               Переводы и словоформы · OpenRussian.org. Объединённый словарь с дополнениями
               распространяется под CC BY-SA 4.0.
             </Text>
+          </View>
+          <View style={s.card}>
+            <Text style={s.h}>{appName}</Text>
+            <Text style={s.sub}>Разработчик · Aleksey Kon Games</Text>
           </View>
         </ScrollView>
       )}
@@ -675,6 +699,13 @@ function WordModal({
   const {word, video, index} = selection;
   const item = data.vocab[word];
   const [loading, setLoading] = useState(false);
+  const active = React.useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
   const examples = React.useMemo(
     () =>
       data.videos
@@ -697,12 +728,13 @@ function WordModal({
     setLoading(true);
     try {
       const extra = await online(word);
+      if (!active.current) return;
       if (extra.length) update(word, {extra});
       else warn('Перевод не найден');
     } catch {
-      warn('Не удалось получить перевод. Проверьте подключение к интернету.');
+      if (active.current) warn('Не удалось получить перевод. Проверьте подключение к интернету.');
     } finally {
-      setLoading(false);
+      if (active.current) setLoading(false);
     }
   }
   return (
