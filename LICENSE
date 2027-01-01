@@ -1,0 +1,118 @@
+English Video Teacher
+https://github.com/Aleksey-Kon/eng-video-teacher
+
+The MIT-CR 2.0 terms below apply to the original software and documentation
+by Aleksey Kon Games, including that material when used in a fork or a
+compiled build. These terms do not grant rights to third-party material
+or change its license. They do not by themselves authorize redistribution
+of a complete APK containing third-party components.
+
+License template
+https://github.com/Lintha437/mit-cr-license/tree/0b250ea94c9c1721e5f3e8c7549cd5e1405bd661
+
+The MIT License - Commercial Restriction (MIT-CR)
+Version 2.0
+
+1. Copyright Notice
+Copyright (C) 2026-2027 Aleksey Kon Games
+
+2. Definitions
+"Software" means the software and associated documentation files
+provided under this License.
+
+"Non-Commercial Use" means use of the Software that is not primarily
+intended for or directed toward commercial advantage or monetary
+compensation.
+
+"Commercial Use" means any use of the Software that is intended for
+or directed toward commercial advantage, monetary compensation,
+or revenue generation, whether direct or indirect.
+
+3. Permission Grant
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this Software, to use, copy, modify, merge, publish,
+distribute, and sublicense copies of the Software, for Non-Commercial
+Use only, subject to the following conditions.
+
+4. Conditions
+4.1 License Notice
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+4.2 Non-Commercial Limitation
+This License permits use of the Software solely for Non-Commercial Use.
+
+4.3 Commercial Licensing
+Any Commercial Use of the Software is prohibited unless a separate
+written commercial license agreement has been obtained from the
+copyright holder(s).
+
+Commercial Use includes, but is not limited to:
+- selling copies of the Software
+- including the Software in a product or service that is sold or
+  licensed for a fee
+- operating the Software as part of a commercial service or platform
+- using the Software in a business environment where it contributes
+  to revenue generation
+
+For inquiries regarding commercial licensing, please contact:
+Aleksey Kon Games (https://github.com/Aleksey-Kon)
+
+5. Termination
+Any use of the Software that violates the terms of this License will
+automatically terminate the rights granted under this License.
+
+6. Disclaimer of Warranty
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND
+NONINFRINGEMENT.
+
+7. Limitation of Liability
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE
+FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM, OUT OF, OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+8. Governing Law
+This License shall be governed by and construed in accordance with
+the laws of the jurisdiction determined by applicable conflict-of-laws rules, unless otherwise agreed in writing.
+
+------------------------------------------------------------------------
+Third-party material only
+
+The combined dictionary (android/app/src/main/assets/words.json) is
+licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+See README.md and the FreeDict and OpenRussian notices in the assets folder.
+
+Dependencies, third-party tools and templates retain their own licenses.
+The GitHub logo and the video frames and subtitles shown in screenshots
+remain subject to their respective owners' rights.
+
+The following MIT notice applies only to portions from React Native and
+the React Native Community template. It does not license the original
+English Video Teacher code.
+
+MIT License
+
+Copyright (c) Meta Platforms, Inc. and affiliates.
+Copyright (c) 2018 react-native-community
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
